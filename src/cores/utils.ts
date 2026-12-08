@@ -186,7 +186,8 @@ export function selectSniHost(address: string) {
     return { host, sni, allowInsecure: isCustomAddr };
 }
 
-export function parseHostPort(input: string, brackets?: boolean): { host: string, port: number } {
+export function parseHostPort(input: string | undefined, brackets?: boolean): { host: string, port: number } {
+    if (typeof input !== 'string' || input.trim() === '') return { host: '', port: 0 };
     const regex = /^(?:\[(?<ipv6>.+?)\]|(?<host>[^:]+))(:(?<port>\d+))?$/;
     const match = input.match(regex);
 
