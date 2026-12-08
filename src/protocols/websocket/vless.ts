@@ -254,11 +254,17 @@ async function handleUDPOutBound(webSocket: WebSocket, VLResponseHeader: Uint8Ar
         start(_controller) { },
         transform(chunk, controller) {
             for (let index = 0; index < chunk.byteLength;) {
-                const lengthBuffer = chunk.slice(index, index + 2);
-                const udpPakcetLength = new DataView(lengthBuffer).getUint16(0);
-                const udpData = new Uint8Array(chunk.slice(index + 2, index + 2 + udpPakcetLength));
-                index = index + 2 + udpPakcetLength;
-                controller.enqueue(udpData);
+                if (index + 2 > chunk.byteLength) {
+                    throw new Error("truncated UDP packet length");
+                }
+                const udpPakcetLength = new DataView(chunk, index, 2).getUint16(0);
+                const packetStart = index + 2;
+                const packetEnd = packetStart + udpPakcetLength;
+                if (packetEnd > chunk.byteLength) {
+                    throw new Error("truncated UDP packet payload");
+                }
+                controller.enqueue(new Uint8Array(chunk.slice(packetStart, packetEnd)));
+                index = packetEnd;
             }
         },
         flush(_controller) { },
