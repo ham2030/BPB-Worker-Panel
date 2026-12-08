@@ -11,7 +11,7 @@ export async function generateJWTToken(request: Request, env: Env): Promise<Resp
     const bootstrapPass = env.PANEL_PASSWORD;
 
     if (!savedPass && !bootstrapPass) {
-        return respond(false, 503, 'Panel password is not configured. Set PANEL_PASSWORD in Worker secrets.');
+        return respond(false, HttpStatus.SERVICE_UNAVAILABLE, 'Panel password is not configured. Set PANEL_PASSWORD in Worker secrets.');
     }
 
     if (password !== (savedPass || bootstrapPass)) {
