@@ -104,30 +104,32 @@ export async function VlOverWSHandler(request: Request): Promise<Response> {
 }
 
 function parseVlHeader(VLBuffer: ArrayBuffer, userID: string) {
-    if (VLBuffer.byteLength < 24) {
-        return {
-            hasError: true,
-            message: "invalid data",
-        };
+    const bytes = new Uint8Array(VLBuffer);
+    if (bytes.byteLength < 24) {
+        return { hasError: true, message: "invalid data" };
     }
 
-    const version = new Uint8Array(VLBuffer.slice(0, 1));
-    const slicedBuffer = new Uint8Array(VLBuffer.slice(1, 17));
-    const slicedBufferString = stringify(slicedBuffer);
-    const isValidUser = slicedBufferString === userID;
-
-    if (!isValidUser) {
-        return {
-            hasError: true,
-            message: "invalid user",
-        };
+    const version = bytes.slice(0, 1);
+    let parsedUserID = "";
+    try {
+        parsedUserID = stringify(bytes.slice(1, 17));
+    } catch {
+        return { hasError: true, message: "invalid user" };
+    }
+    if (parsedUserID !== userID) {
+        return { hasError: true, message: "invalid user" };
     }
 
-    const optLength = new Uint8Array(VLBuffer.slice(17, 18))[0];
-    const command = new Uint8Array(VLBuffer.slice(18 + optLength, 18 + optLength + 1))[0];
+    const optLength = bytes[17];
+    const commandIndex = 18 + optLength;
+    if (commandIndex + 1 >= bytes.byteLength) {
+        return { hasError: true, message: "truncated VLESS command or port" };
+    }
+
+    const command = bytes[commandIndex];
     let isUDP = false;
-
     if (command === 1) {
+        isUDP = false;
     } else if (command === 2) {
         isUDP = true;
     } else {
@@ -137,53 +139,60 @@ function parseVlHeader(VLBuffer: ArrayBuffer, userID: string) {
         };
     }
 
-    const portIndex = 18 + optLength + 1;
-    const portBuffer = VLBuffer.slice(portIndex, portIndex + 2);
-    const portRemote = new DataView(portBuffer).getUint16(0);
+    const portIndex = commandIndex + 1;
+    const portRemote = new DataView(VLBuffer).getUint16(portIndex);
+    if (portRemote === 0) {
+        return { hasError: true, message: "invalid destination port" };
+    }
 
-    let addressIndex = portIndex + 2;
-    const addressBuffer = new Uint8Array(VLBuffer.slice(addressIndex, addressIndex + 1));
-    const addressType = addressBuffer[0];
+    const addressTypeIndex = portIndex + 2;
+    if (addressTypeIndex >= bytes.byteLength) {
+        return { hasError: true, message: "missing address type" };
+    }
+
+    const addressType = bytes[addressTypeIndex];
+    let addressValueIndex = addressTypeIndex + 1;
     let addressLength = 0;
-    let addressValueIndex = addressIndex + 1;
     let addressValue = "";
 
     switch (addressType) {
         case 1:
             addressLength = 4;
-            addressValue = new Uint8Array(VLBuffer.slice(addressValueIndex, addressValueIndex + addressLength)).join(".");
             break;
-
         case 2:
-            addressLength = new Uint8Array(VLBuffer.slice(addressValueIndex, addressValueIndex + 1))[0];
-            addressValueIndex += 1;
-            addressValue = new TextDecoder().decode(VLBuffer.slice(addressValueIndex, addressValueIndex + addressLength));
-            break;
-
-        case 3: {
-            addressLength = 16;
-            const dataView = new DataView(VLBuffer.slice(addressValueIndex, addressValueIndex + addressLength));
-            const ipv6 = [];
-
-            for (let i = 0; i < 8; i++) {
-                ipv6.push(dataView.getUint16(i * 2).toString(16));
+            if (addressValueIndex >= bytes.byteLength) {
+                return { hasError: true, message: "missing domain length" };
             }
-
-            addressValue = ipv6.join(":");
+            addressLength = bytes[addressValueIndex];
+            addressValueIndex += 1;
+            if (addressLength === 0) {
+                return { hasError: true, message: "empty domain" };
+            }
             break;
-        }
+        case 3:
+            addressLength = 16;
+            break;
         default:
-            return {
-                hasError: true,
-                message: `invalid addressType is ${addressType}`,
-            };
+            return { hasError: true, message: `invalid addressType is ${addressType}` };
+    }
+
+    if (addressValueIndex + addressLength > bytes.byteLength) {
+        return { hasError: true, message: "truncated destination address" };
+    }
+
+    if (addressType === 1) {
+        addressValue = Array.from(bytes.slice(addressValueIndex, addressValueIndex + addressLength)).join(".");
+    } else if (addressType === 2) {
+        addressValue = new TextDecoder().decode(bytes.slice(addressValueIndex, addressValueIndex + addressLength));
+    } else {
+        const dataView = new DataView(VLBuffer, addressValueIndex, addressLength);
+        const ipv6 = [];
+        for (let i = 0; i < 8; i++) ipv6.push(dataView.getUint16(i * 2).toString(16));
+        addressValue = ipv6.join(":");
     }
 
     if (!addressValue) {
-        return {
-            hasError: true,
-            message: `addressValue is empty, addressType is ${addressType}`,
-        };
+        return { hasError: true, message: `addressValue is empty, addressType is ${addressType}` };
     }
 
     return {
