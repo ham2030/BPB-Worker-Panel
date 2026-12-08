@@ -3,21 +3,6 @@ interface WarpKeys {
     privateKey: string;
 }
 
-const defaultWarpAccounts: WarpAccount[] = [
-    {
-        privateKey: "sBmQVHEywGAKQ8Ratzo/f5OUCa7MSozZpz1JK2PSVXE=",
-        publicKey: "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=",
-        warpIPv6: "2606:4700:110:8dd8:de5f:9a89:bfac:749c/128",
-        reserved: "59nK"
-    },
-    {
-        privateKey: "OPiD4dePq8652DICknJsTJS4UH0FoWY1ffOZzZhIsUs=",
-        publicKey: "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=",
-        warpIPv6: "2606:4700:110:8912:1225:70c8:1ad7:6ce0/128",
-        reserved: "G/nh"
-    }
-];
-
 export async function fetchWarpAccounts(env: Env): Promise<WarpAccount[]> {
     const warpAccounts: WarpAccount[] = [];
 
@@ -49,7 +34,7 @@ export async function fetchWarpAccounts(env: Env): Promise<WarpAccount[]> {
             error instanceof Error ? error.message : String(error)
         );
 
-        return defaultWarpAccounts;
+        throw new Error('WARP account registration failed; refusing to use shared private keys.');
     }
 }
 
