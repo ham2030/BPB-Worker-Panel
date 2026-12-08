@@ -75,6 +75,10 @@ This project is aimed to provide a user panel to access FREE, SECURE and PRIVATE
 | **SUB_PATH** |         Subscriptions' URI         |        :x:         |
 | **FALLBACK** |  Fallback domain (VLESS, Trojan)   |        :x:         |
 | **DOH_URL**  |              Core DOH              |        :x:         |
+| **PANEL_PASSWORD** | Initial panel password (Worker secret) | :heavy_check_mark: |
+
+
+Set `PANEL_PASSWORD` as a **secret**, not a plain-text variable. Use a unique random password with at least 16 characters. After the first successful login, set your permanent panel password through the panel.
 
 ---
 
