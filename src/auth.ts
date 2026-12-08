@@ -94,8 +94,9 @@ export async function resetPassword(request: Request, env: Env): Promise<Respons
     }
 
     await env.kv.put('pwd', newPwd);
+    await env.kv.put('secretKey', generateSecretKey());
 
-    return respond(true, HttpStatus.OK, 'Successfully logged in!', null, {
+    return respond(true, HttpStatus.OK, 'Password updated. Please log in again.', null, {
         'Set-Cookie': 'jwtToken=; Path=/; Secure; SameSite=None; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
         'Content-Type': 'text/plain',
     });
