@@ -45,13 +45,25 @@ export async function handleTCPOutBound(
         if (proxyMode === 'proxyip') {
             log(`direct connection failed, trying to use Proxy IP for ${addressRemote}`);
             const proxyIPs = panelIPs?.length ? panelIPs : parseIPs(envProxyIPs) ?? defaultProxyIPs;
+            if (!proxyIPs?.length) {
+                webSocket.close(1011, 'No ProxyIP is configured.');
+                return;
+            }
             const proxyIP = getRandomValue(proxyIPs);
             const { host, port } = parseHostPort(proxyIP, true);
-            addressRemote = host || addressRemote;
+            if (!host) {
+                webSocket.close(1011, 'Configured ProxyIP is invalid.');
+                return;
+            }
+            addressRemote = host;
             portRemote = port || portRemote;
         } else if (proxyMode === 'prefix') {
             log(`direct connection failed, trying to generate dynamic prefix for ${addressRemote}`);
             const prefixes = panelIPs?.length ? panelIPs : parseIPs(envPrefixes) ?? defaultPrefixes;
+            if (!prefixes?.length) {
+                webSocket.close(1011, 'No NAT64 prefix is configured.');
+                return;
+            }
             const prefix = getRandomValue(prefixes);
             const dynamicProxyIP = await getDynamicProxyIP(addressRemote, prefix);
 
