@@ -8,8 +8,13 @@ export async function generateJWTToken(request: Request, env: Env): Promise<Resp
 
     const password = await request.text();
     const savedPass = await env.kv.get('pwd');
+    const bootstrapPass = env.PANEL_PASSWORD;
 
-    if (password !== savedPass) {
+    if (!savedPass && !bootstrapPass) {
+        return respond(false, 503, 'Panel password is not configured. Set PANEL_PASSWORD in Worker secrets.');
+    }
+
+    if (password !== (savedPass || bootstrapPass)) {
         return respond(false, HttpStatus.UNAUTHORIZED, 'Wrong password.');
     }
 
@@ -61,8 +66,7 @@ export async function Authenticate(request: Request, env: Env): Promise<boolean>
         }
 
         const { payload } = await jwtVerify(token, secret);
-        console.log(`Successfully authenticated, User ID: ${payload.userID}`);
-
+        if (payload.userID !== globalThis.globalConfig.userID) return false;
         return true;
     } catch (error) {
         console.log(error);
@@ -71,14 +75,20 @@ export async function Authenticate(request: Request, env: Env): Promise<boolean>
 }
 
 export async function resetPassword(request: Request, env: Env): Promise<Response> {
-    let auth = await Authenticate(request, env);
-    const oldPwd = await env.kv.get('pwd');
+    if (request.method !== 'POST') {
+        return respond(false, HttpStatus.METHOD_NOT_ALLOWED, 'Method not allowed.');
+    }
 
-    if (oldPwd && !auth) {
+    const auth = await Authenticate(request, env);
+    if (!auth) {
         return respond(false, HttpStatus.UNAUTHORIZED, 'Unauthorized.');
     }
 
+    const oldPwd = await env.kv.get('pwd');
     const newPwd = await request.text();
+    if (newPwd.length < 12 || newPwd.length > 256) {
+        return respond(false, HttpStatus.BAD_REQUEST, 'Password must be between 12 and 256 characters.');
+    }
     if (newPwd === oldPwd) {
         return respond(false, HttpStatus.BAD_REQUEST, 'Please enter a new Password.');
     }
