@@ -1089,10 +1089,10 @@ function resetPassword(event) {
 
     const hasCapitalLetter = /[A-Z]/.test(newPassword);
     const hasNumber = /[0-9]/.test(newPassword);
-    const isLongEnough = newPassword.length >= 8;
+    const isLongEnough = newPassword.length >= 12;
 
     if (!(hasCapitalLetter && hasNumber && isLongEnough)) {
-        passwordError.textContent = '⚠️ Password must contain at least one capital letter, one number, and be at least 8 characters long.';
+        passwordError.textContent = '⚠️ Password must contain at least one capital letter, one number, and be at least 12 characters long.';
         return false;
     }
 
