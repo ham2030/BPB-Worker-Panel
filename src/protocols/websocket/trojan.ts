@@ -83,103 +83,93 @@ export async function TrOverWSHandler(request: Request): Promise<Response> {
 }
 
 function parseTrHeader(buffer: ArrayBuffer) {
-    if (buffer.byteLength < 56) {
-        return {
-            hasError: true,
-            message: "invalid data",
-        };
+    const bytes = new Uint8Array(buffer);
+    const passwordLength = 56;
+    const socksStart = passwordLength + 2;
+
+    if (bytes.byteLength < socksStart + 4) {
+        return { hasError: true, message: "invalid or truncated Trojan header" };
     }
 
-    let crLfIndex = 56;
-    const cr = new Uint8Array(buffer.slice(crLfIndex, crLfIndex + 1))[0];
-    const lf = new Uint8Array(buffer.slice(crLfIndex + 1, crLfIndex + 2))[0];
-
-    if (cr !== 0x0d || lf !== 0x0a) {
-        return {
-            hasError: true,
-            message: "invalid header format (missing CR LF)",
-        };
+    if (bytes[passwordLength] !== 0x0d || bytes[passwordLength + 1] !== 0x0a) {
+        return { hasError: true, message: "invalid header format (missing CR LF)" };
     }
 
-    const password = new TextDecoder().decode(buffer.slice(0, crLfIndex));
+    const password = new TextDecoder().decode(bytes.slice(0, passwordLength));
     const { TrPass } = globalThis.globalConfig;
-
     if (password !== sha224(TrPass!)) {
-        return {
-            hasError: true,
-            message: "invalid password",
-        };
+        return { hasError: true, message: "invalid password" };
     }
 
-    const socks5DataBuffer = buffer.slice(crLfIndex + 2);
-    if (socks5DataBuffer.byteLength < 6) {
-        return {
-            hasError: true,
-            message: "invalid SOCKS5 request data",
-        };
-    }
-
-    const view = new DataView(socks5DataBuffer);
+    const view = new DataView(buffer, socksStart);
     const cmd = view.getUint8(0);
     if (cmd !== 1) {
         return {
             hasError: true,
-            message: "unsupported command, only TCP (CONNECT) is allowed",
+            message: "unsupported command, only TCP (CONNECT) is allowed"
         };
     }
 
     const atype = view.getUint8(1);
     let addressLength = 0;
-    let addressIndex = 2;
+    let addressIndex = socksStart + 2;
     let address = "";
 
     switch (atype) {
         case 1:
             addressLength = 4;
-            address = new Uint8Array(socks5DataBuffer.slice(addressIndex, addressIndex + addressLength)).join(".");
             break;
-
         case 3:
-            addressLength = new Uint8Array(socks5DataBuffer.slice(addressIndex, addressIndex + 1))[0];
-            addressIndex += 1;
-            address = new TextDecoder().decode(socks5DataBuffer.slice(addressIndex, addressIndex + addressLength));
-            break;
-
-        case 4: {
-            addressLength = 16;
-            const dataView = new DataView(socks5DataBuffer.slice(addressIndex, addressIndex + addressLength));
-            const ipv6 = [];
-
-            for (let i = 0; i < 8; i++) {
-                ipv6.push(dataView.getUint16(i * 2).toString(16));
+            if (addressIndex >= bytes.byteLength) {
+                return { hasError: true, message: "missing domain length" };
             }
-
-            address = ipv6.join(":");
+            addressLength = bytes[addressIndex];
+            addressIndex += 1;
+            if (addressLength === 0) {
+                return { hasError: true, message: "empty domain" };
+            }
             break;
-        }
+        case 4:
+            addressLength = 16;
+            break;
         default:
-            return {
-                hasError: true,
-                message: `invalid addressType is ${atype}`,
-            };
+            return { hasError: true, message: `invalid addressType is ${atype}` };
+    }
+
+    if (addressIndex + addressLength + 4 > bytes.byteLength) {
+        return { hasError: true, message: "truncated destination address or port" };
+    }
+
+    if (atype === 1) {
+        address = Array.from(bytes.slice(addressIndex, addressIndex + addressLength)).join(".");
+    } else if (atype === 3) {
+        address = new TextDecoder().decode(bytes.slice(addressIndex, addressIndex + addressLength));
+    } else {
+        const dataView = new DataView(buffer, addressIndex, addressLength);
+        const ipv6 = [];
+        for (let i = 0; i < 8; i++) ipv6.push(dataView.getUint16(i * 2).toString(16));
+        address = ipv6.join(":");
     }
 
     if (!address) {
-        return {
-            hasError: true,
-            message: `address is empty, addressType is ${atype}`,
-        };
+        return { hasError: true, message: `address is empty, addressType is ${atype}` };
     }
 
     const portIndex = addressIndex + addressLength;
-    const portBuffer = socks5DataBuffer.slice(portIndex, portIndex + 2);
-    const portRemote = new DataView(portBuffer).getUint16(0);
+    const portRemote = new DataView(buffer, portIndex, 2).getUint16(0);
+    if (portRemote === 0) {
+        return { hasError: true, message: "invalid destination port" };
+    }
+
+    if (bytes[portIndex + 2] !== 0x0d || bytes[portIndex + 3] !== 0x0a) {
+        return { hasError: true, message: "invalid request terminator (missing CR LF)" };
+    }
 
     return {
         hasError: false,
         addressRemote: address,
         portRemote,
-        rawClientData: socks5DataBuffer.slice(portIndex + 4),
+        rawClientData: buffer.slice(portIndex + 4),
     };
 }
 
