@@ -128,17 +128,11 @@ export function init(request: Request, env: Env) {
 }
 
 export function initWs(env: any) {
-    const { _public_proxy_ip_ } = globalThis.dict;
-
     globalThis.wsConfig = {
         envProxyIPs: env.PROXY_IP,
         envPrefixes: env.PREFIX,
-        defaultProxyIPs: [_public_proxy_ip_],
-        defaultPrefixes: [
-            '[2a02:898:146:64::]',
-            '[2602:fc59:b0:64::]',
-            '[2602:fc59:11:64::]'
-        ]
+        defaultProxyIPs: [],
+        defaultPrefixes: []
     };
 }
 
