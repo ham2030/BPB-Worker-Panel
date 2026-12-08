@@ -60,7 +60,7 @@ export async function handlePanel(request: Request, env: Env): Promise<Response>
             return await resetPassword(request, env);
 
         case '/panel/my-ip':
-            return await getMyIP(request);
+            return await getMyIP(request, env);
 
         case '/panel/update-warp':
             return await updateWarpConfigs(request, env);
@@ -281,7 +281,24 @@ async function getSettings(request: Request, env: Env): Promise<Response> {
 
 export async function fallback(request: Request): Promise<Response> {
     const { fallbackDomain } = globalThis.globalConfig;
-    const { url, method, headers, body } = request;
+    const { url, method, body } = request;
+    const headers = new Headers(request.headers);
+    const connectionTokens = (headers.get('connection') || '')
+        .split(',')
+        .map(value => value.trim().toLowerCase())
+        .filter(Boolean);
+    const hopByHopHeaders = [
+        'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+        'te', 'trailer', 'transfer-encoding', 'upgrade'
+    ];
+    const sensitiveHeaders = [
+        'cookie', 'authorization', 'host', 'cf-connecting-ip',
+        'x-forwarded-for', 'forwarded', 'x-real-ip'
+    ];
+
+    for (const name of [...hopByHopHeaders, ...sensitiveHeaders, ...connectionTokens]) {
+        headers.delete(name);
+    }
 
     const newURL = new URL(url);
     newURL.hostname = fallbackDomain;
@@ -289,19 +306,49 @@ export async function fallback(request: Request): Promise<Response> {
     const newRequest = new Request(newURL.toString(), {
         method,
         headers,
-        body,
+        body: method === 'GET' || method === 'HEAD' ? null : body,
         redirect: 'manual'
     });
 
     return await fetch(newRequest);
 }
 
-async function getMyIP(request: Request): Promise<Response> {
-    const ip = await request.text();
+async function getMyIP(request: Request, env: Env): Promise<Response> {
+    if (request.method !== 'POST') {
+        return respond(false, HttpStatus.METHOD_NOT_ALLOWED, 'Method not allowed.');
+    }
+    const auth = await Authenticate(request, env);
+    if (!auth) {
+        return respond(false, HttpStatus.UNAUTHORIZED, 'Unauthorized.');
+    }
+
+    const ip = (await request.text()).trim();
+    const octets = ip.split('.');
+    const validIPv4 = octets.length === 4 && octets.every(part =>
+        /^\\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255
+    );
+    if (!validIPv4) {
+        return respond(false, HttpStatus.BAD_REQUEST, 'A valid IPv4 address is required.');
+    }
 
     try {
-        const response = await fetch(`http://ip-api.com/json/${ip}?nocache=${Date.now()}`);
-        const geoLocation = await response.json();
+        const response = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+            headers: { 'Accept': 'application/json' }
+        });
+        if (!response.ok) {
+            return respond(false, HttpStatus.BAD_GATEWAY, 'IP geolocation provider returned an error.');
+        }
+        const data = await response.json() as any;
+        if (!data.success) {
+            return respond(false, HttpStatus.BAD_GATEWAY, 'IP geolocation lookup failed.');
+        }
+        const geoLocation = {
+            query: ip,
+            country: data.country || '',
+            countryCode: data.country_code || '',
+            city: data.city || '',
+            isp: data.connection?.isp || ''
+        };
         return respond(true, HttpStatus.OK, '', geoLocation);
     } catch (error) {
         console.error('Error fetching IP address:', error);
@@ -399,13 +446,17 @@ export async function serveIcon(): Promise<Response> {
 
 async function renderPanel(request: Request, env: Env): Promise<Response> {
     const pwd = await env.kv.get('pwd');
+    if (!pwd && !env.PANEL_PASSWORD) {
+        return new Response('Panel is not configured. Set the PANEL_PASSWORD Worker secret before accessing the panel.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+    }
 
-    if (pwd) {
-        const auth = await Authenticate(request, env);
-        if (!auth) {
-            const { urlOrigin } = globalThis.httpConfig;
-            return Response.redirect(`${urlOrigin}/login`, 302);
-        }
+    const auth = await Authenticate(request, env);
+    if (!auth) {
+        const { urlOrigin } = globalThis.httpConfig;
+        return Response.redirect(`${urlOrigin}/login`, 302);
     }
 
     const html = await decompressHtml(__PANEL_HTML_CONTENT__, false);
