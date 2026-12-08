@@ -122,7 +122,7 @@ function parseVlHeader(VLBuffer: ArrayBuffer, userID: string) {
 
     const optLength = bytes[17];
     const commandIndex = 18 + optLength;
-    if (commandIndex + 1 >= bytes.byteLength) {
+    if (commandIndex + 3 >= bytes.byteLength) {
         return { hasError: true, message: "truncated VLESS command or port" };
     }
 
