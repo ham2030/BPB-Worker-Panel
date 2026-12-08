@@ -34,6 +34,7 @@ declare global {
         readonly PREFIX: string;
         readonly FALLBACK: string;
         readonly DOH_URL: string;
+        readonly PANEL_PASSWORD?: string;
         readonly kv: KVNamespace;
     }
 
